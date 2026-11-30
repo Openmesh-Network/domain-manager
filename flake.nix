@@ -1,46 +1,53 @@
 {
-  description = "Allow anyone to claim *.subdomain.tld records.";
-
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs?ref=nixos-unstable";
-    systems.url = "github:nix-systems/default";
+    xnodeos.url = "github:Openmesh-Network/xnodeos/v2";
+    nixpkgs.follows = "xnodeos/nixpkgs";
+
+    subdomain-distributor = {
+      url = "path:./subdomain-distributor";
+      inputs.xnode-builders.follows = "xnodeos/xnode-builders";
+    };
   };
 
-  outputs =
-    {
-      self,
-      nixpkgs,
-      systems,
-    }:
-    let
-      # A helper that helps us define the attributes below for
-      # all systems we care about.
-      eachSystem =
-        f:
-        nixpkgs.lib.genAttrs (import systems) (
-          system:
-          f {
-            inherit system;
-            pkgs = nixpkgs.legacyPackages.${system};
-          }
-        );
-    in
-    {
-      packages = eachSystem (
-        { pkgs, ... }:
+  outputs = inputs: {
+    nixosModules = {
+      default =
+        { pkgs, ... }@args:
         {
-          default = pkgs.callPackage ./nix/package.nix { };
-        }
-      );
+          imports = [
+            inputs.xnodeos.nixosModules.app
+            inputs.subdomain-distributor.nixosModules.default
+          ];
 
-      checks = eachSystem (
-        { pkgs, system, ... }:
-        {
-          package = self.packages.${system}.default;
-          nixos-module = pkgs.callPackage ./nix/nixos-test.nix { };
-        }
-      );
+          config =
+            let
+              domain =
+                if (builtins.pathExists "${args.config.xnode.xnode-config}/domain") then
+                  builtins.readFile "${args.config.xnode.xnode-config}/domain"
+                else
+                  "";
+            in
+            {
+              xnode.reverse-proxy.https = args.lib.mkIf (domain != "") {
+                ${domain}."/".locations = [
+                  { socket = args.config.services.subdomain-distributor.socket; }
+                ];
+              };
 
-      nixosModules.default = ./nix/nixos-module.nix;
+              services.xnode-auth.domains = args.lib.mkIf (domain != "") {
+                ${domain} = {
+                  userPatterns = [
+                    {
+                      patterns = [ ".*" ];
+                      roles = [ "user" ];
+                    }
+                  ];
+                  roles."user".pathPatterns = [ [ ".*" ] ];
+                  locations = builtins.attrNames args.config.xnode.reverse-proxy.https.${domain};
+                };
+              };
+            };
+        };
     };
+  };
 }

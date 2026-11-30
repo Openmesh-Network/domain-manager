@@ -3,13 +3,12 @@ name = "subdomain-distributor"
 version = "1.0.0"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [dependencies]
-actix-cors = "0.7"
 actix-web = "4"
-chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"
 log = "0.4"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9", features = ["runtime-tokio", "postgres"] }
