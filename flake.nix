@@ -30,7 +30,7 @@
             {
               xnode.reverse-proxy.https = args.lib.mkIf (domain != "") {
                 ${domain}."/".locations = [
-                  { socket = args.config.services.domain-manager.socket; }
+                  { socket = args.config.services.domain-manager.settings.socket; }
                 ];
               };
 

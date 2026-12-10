@@ -1,14 +1,15 @@
 # Domain Manager
 
 A single Rust binary and two Nix flakes for managing DNS records of
-(sub)domains under an operator-owned DNS zone.
+(sub)domains under operator-owned DNS zones.
 
 - Ownership and records live in PostgreSQL.
 - CoreDNS serves them through
   [`pdsql`](https://github.com/wenerme/coredns-pdsql).
 - Every HTTP route is behind [xnode-auth](https://github.com/Openmesh-Network/xnode-auth);
   the authenticated identity becomes the owner.
-- Only one-level subdomains under the configured DNS zone are managed.
+- One or more base DNS zones are served; only one-level subdomains under each
+  configured zone are managed.
   Deeper names belong to that subdomain's owner and cannot be owned separately.
 - Transfers apply to that exact one-level subdomain.
 - `SOA` records are rejected, because the operator owns the authoritative zone.
@@ -31,7 +32,7 @@ for that domain. The app module configures DNS through its own options: it adds
 the `pdsql` plugin, creates the authoritative zone, and orders CoreDNS after the
 database migration.
 
-The DNS base domain (`services.domain-manager.domain`) is independent of
+The DNS base domains (`services.domain-manager.settings.domains`) are independent of
 the REST API domain from `xnode-config/domain`; they do not have to match.
 
 The app flake has no XnodeOS input and does not import `nixosModules.dns`; it
@@ -57,9 +58,9 @@ assumes the XnodeOS `app` module is already imported, as the root flake does.
 
             # START USER CONFIG
 
-            # DNS zone served by this service. This is separate from the REST
+            # DNS zones served by this service. This is separate from the REST
             # API domain in xnode-config/domain.
-            services.domain-manager.domain = "dns.example.com";
+            # services.domain-manager.settings.domains = [ "dns.example.com" ];
 
             # Grant access to the management API, e.g. to everyone:
             services.xnode-auth.domains."<api-domain>" = {
@@ -79,9 +80,10 @@ assumes the XnodeOS `app` module is already imported, as the root flake does.
 ```
 
 The root module exposes the API socket through the REST API domain. The service
-is enabled by default; set `services.domain-manager.domain` to the DNS
-zone it should serve. Without that value, xnode-auth and the reverse proxy are
-still configured, but no DNS zone or `pdsql` plugin is added.
+is enabled by default; set `services.domain-manager.settings.domains` to the DNS
+zones it should serve. Without any value, xnode-auth and the reverse proxy are
+still configured and the API still runs, but no DNS zone is added and every
+domain is rejected.
 
 ### What the root flake sets
 
@@ -95,17 +97,17 @@ The root flake grants no xnode-auth roles by default: without `userPatterns`,
 nobody is authorized to use the management API. The deployment decides who gets
 access — everyone (`patterns = [ ".*" ]`) or only its own backend.
 
-The root flake does not set `services.domain-manager.domain`.
+The root flake does not set `services.domain-manager.settings.domains`.
 
 ### What the app module sets
 
-The DNS settings are app module options applied by their `does` functions when
-`domain` is non-empty:
+The DNS settings are app module options applied by their `does` functions:
 
 - `xnode.dns.plugins` with the `pdsql` plugin pinned to commit
   `e38d2e920da88b72654f5bf501277c22c1b1a962`. No `position.before = "forward"`
-  is configured: the zone is authoritative and has no `forward` plugin.
-- `xnode.dns.zones.${services.domain-manager.domain}.plugins` with:
+  is configured: each zone is authoritative and has no `forward` plugin.
+- `xnode.dns.zones.<zone>.plugins` for every zone in
+  `services.domain-manager.settings.domains`, with:
 
   ```coredns
   pdsql postgres "postgres://xnode-dns@localhost/domain-manager?host=/run/postgresql"
@@ -119,15 +121,15 @@ The DNS settings are app module options applied by their `does` functions when
 
 ## App flake module options
 
-Import `domain-manager/nixosModules.default` to run the service; DNS
-wiring is included when `domain` is set:
+Import `domain-manager/nixosModules.default` to run the service; one DNS
+zone is wired per entry of `settings.domains`:
 
 | Option                         | Default                                           | Purpose                                                |
 | ------------------------------ | ------------------------------------------------- | ------------------------------------------------------ |
-| `socket`                       | `/run/domain-manager/domain-manager.sock`         | Unix socket the API listens on.                        |
-| `domain`                       | `""`                                              | DNS zone served by `pdsql`; empty disables DNS wiring. |
-| `verbosity`                    | `"info"`                                          | `RUST_LOG` value.                                      |
-| `database.url`                 | derived from local PostgreSQL                     | PostgreSQL DSN.                                        |
+| `settings.socket`              | `/run/domain-manager/domain-manager.sock`         | Unix socket the API listens on.                        |
+| `settings.domains`             | `[ ]`                                             | DNS zones served by `pdsql`; empty serves no zones.     |
+| `settings.database_url`        | derived from local PostgreSQL                     | PostgreSQL DSN.                                        |
+| `verbosity`                    | `"info"`                                          | `RUST_LOG` value (read by env_logger, not the settings). |
 | `database.local.postgres`      | `true`                                            | Configure local PostgreSQL with peer authentication.   |
 | `unit.runtimeDirectory.enable` | `true`                                            | Create the socket runtime directory.                   |
 | `unit.runtimeDirectory.mode`   | `0700`                                            | Runtime directory mode.                                |
@@ -135,9 +137,20 @@ wiring is included when `domain` is set:
 | `dns.vendorHash`               | `sha256-9uzUYzyBOJD4CkwjaJIXbplcyIuRKJRmCsOI6jx1Z9Q=` | Forced CoreDNS vendor hash.                          |
 | `dns.zone.plugins`             | pdsql                                             | Zone plugin block.                                     |
 
-The API service always waits for `domain-manager-migrate.service`. When
-`domain` is set, `coredns.service` waits for that unit and `postgresql.target`,
-so CoreDNS never queries tables that do not exist yet.
+The `settings` submodule is passed to the binary as a single JSON object in the
+`DOMAIN_MANAGER_SETTINGS` environment variable, e.g.:
+
+```json
+{
+  "socket": "/run/domain-manager/domain-manager.sock",
+  "domains": ["dns.example.com"],
+  "database_url": "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql"
+}
+```
+
+The API service always waits for `domain-manager-migrate.service`;
+`coredns.service` waits for that unit and `postgresql.target`, so CoreDNS
+never queries tables that do not exist yet.
 
 When `database.local.postgres` is enabled, the module creates:
 
@@ -188,38 +201,39 @@ compile time.
 The binary defaults to `serve` when no subcommand is given.
 
 ```sh
-domain-manager                 # serve on $SOCKET
+domain-manager                 # serve on the configured socket
 domain-manager serve           # same
 domain-manager migrate         # apply migrations
 domain-manager import-zones --domain example.com --dir /var/lib/domain-manager/zones
 ```
 
+When serving multiple domains, run `import-zones` once per base domain.
+
 Environment variables supplied by the module:
 
-| Variable       | Purpose                                                                                |
-| -------------- | -------------------------------------------------------------------------------------- |
-| `DATABASE_URL` | PostgreSQL DSN. Required for every command.                                            |
-| `DOMAIN`       | DNS base domain. Required for `serve`; optional for `import-zones` if `--domain` is given. |
-| `SOCKET`       | Unix socket path for `serve`.                                                          |
-| `RUST_LOG`     | Log filter.                                                                            |
+| Variable                | Purpose                                                                |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `DOMAIN_MANAGER_SETTINGS` | JSON settings object (see above). Required for every command.        |
+| `RUST_LOG`              | Log filter for env_logger. Optional.                                   |
 
 ## HTTP API
 
-All routes are under `/api/subdomains/{subdomain}` and require authentication
-through xnode-auth. `{subdomain}` is one label under the configured DNS zone;
-deeper names are managed as records inside that subdomain. Record reads are
-restricted to the owner of that subdomain. Any authenticated identity may own a
-subdomain, including `ip:` identities.
+All routes are under `/api/domains/{domain}/subdomains/{subdomain}` and require
+authentication through xnode-auth. `{domain}` must be one of the configured
+base domains; `{subdomain}` is one label under that zone (the full FQDN is also
+accepted). Deeper names are managed as records inside that subdomain. Record
+reads are restricted to the owner of that subdomain. Any authenticated identity
+may own a subdomain, including `ip:` identities.
 
-| Method | Path                                              | Body               | Result                                    |
-| ------ | ------------------------------------------------- | ------------------ | ----------------------------------------- |
-| `GET`  | `/api/subdomains/{subdomain}/available`           | –                  | `{"available": bool, "subdomain": "..."}` |
-| `GET`  | `/api/subdomains/{subdomain}/records`             | –                  | `{"records": [...]}`                      |
-| `POST` | `/api/subdomains/{subdomain}/reserve`             | –                  | Set the owner only.                       |
-| `POST` | `/api/subdomains/{subdomain}/records/add`         | record object      | Add a record.                             |
-| `POST` | `/api/subdomains/{subdomain}/records/{id}/update` | record object      | Replace a record.                         |
-| `POST` | `/api/subdomains/{subdomain}/records/{id}/remove` | –                  | Disable a record.                         |
-| `POST` | `/api/subdomains/{subdomain}/transfer`            | `{"owner": "..."}` | Transfer exact ownership.                 |
+| Method | Path                                                            | Body               | Result                                    |
+| ------ | --------------------------------------------------------------- | ------------------ | ----------------------------------------- |
+| `GET`  | `/api/domains/{domain}/subdomains/{subdomain}/available`        | –                  | `{"available": bool, "subdomain": "..."}` |
+| `GET`  | `/api/domains/{domain}/subdomains/{subdomain}/records`          | –                  | `{"records": [...]}`                      |
+| `POST` | `/api/domains/{domain}/subdomains/{subdomain}/reserve`          | –                  | Set the owner only.                       |
+| `POST` | `/api/domains/{domain}/subdomains/{subdomain}/records/add`      | record object      | Add a record.                             |
+| `POST` | `/api/domains/{domain}/subdomains/{subdomain}/records/{id}/update` | record object   | Replace a record.                         |
+| `POST` | `/api/domains/{domain}/subdomains/{subdomain}/records/{id}/remove` | –               | Disable a record.                         |
+| `POST` | `/api/domains/{domain}/subdomains/{subdomain}/transfer`         | `{"owner": "..."}` | Transfer exact ownership.                 |
 
 A record object:
 

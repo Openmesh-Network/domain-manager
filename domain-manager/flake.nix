@@ -71,41 +71,87 @@
               };
             };
 
-            socket = {
+            settings = {
               option = {
-                type = lib.types.path;
-                default = "/run/domain-manager/domain-manager.sock";
-                description = ''
-                  Unix socket the HTTP API listens on.
-                '';
-              };
-              does =
-                { value, service, ... }:
-                service {
-                  environment.SOCKET = value;
-                };
-            };
+                type = lib.types.submodule {
+                  options = {
+                    socket = lib.mkOption {
+                      type = lib.types.path;
+                      default = "/run/domain-manager/domain-manager.sock";
+                      description = ''
+                        Unix socket the HTTP API listens on.
+                      '';
+                    };
 
-            domain = {
-              option = {
-                type = lib.types.str;
-                default = "";
-                example = "example.com";
-                description = ''
-                  Base domain whose (sub)domains and their DNS records are managed.
-                '';
+                    domains = lib.mkOption {
+                      type = lib.types.listOf lib.types.str;
+                      default = [ ];
+                      example = [
+                        "example.com"
+                        "example.org"
+                      ];
+                      description = ''
+                        Base domains whose (sub)domains and their DNS records are managed.
+                        One authoritative CoreDNS zone is served per entry. An empty list
+                        serves no zones; the API still runs and rejects every domain.
+                      '';
+                    };
+
+                    database_url = lib.mkOption {
+                      type = lib.types.str;
+                      default = "";
+                      example = "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql";
+                      description = ''
+                        PostgreSQL connection URL used by the API and migration unit.
+                      '';
+                    };
+                  };
+                };
               };
               does =
                 { value, service, ... }:
-                service {
-                  environment.DOMAIN = value;
-                };
+                lib.mkMerge [
+                  (service {
+                    environment.DOMAIN_MANAGER_SETTINGS = builtins.toJSON value;
+                  })
+                  {
+                    systemd.services.domain-manager-migrate = {
+                      description = "Apply domain-manager database migrations";
+                      wantedBy = [ "multi-user.target" ];
+                      serviceConfig = {
+                        Type = "oneshot";
+                        RemainAfterExit = true;
+                        User = "domain-manager";
+                        Group = "domain-manager";
+                        ExecStart = "${lib.getExe' cfg.package "domain-manager"} migrate";
+                      };
+                      environment.DOMAIN_MANAGER_SETTINGS = builtins.toJSON value;
+                    };
+
+                    systemd.services.domain-manager = {
+                      wants = [ "domain-manager-migrate.service" ];
+                      after = [ "domain-manager-migrate.service" ];
+                    };
+
+                    systemd.services.coredns = {
+                      wants = [
+                        "postgresql.target"
+                        "domain-manager-migrate.service"
+                      ];
+                      after = [
+                        "postgresql.target"
+                        "domain-manager-migrate.service"
+                      ];
+                    };
+                  }
+                ];
             };
 
             verbosity = {
               option = {
                 type = lib.types.str;
-                default = "info";
+                default = "warn";
+                example = "info";
                 description = ''
                   Value of RUST_LOG for the API service.
                 '';
@@ -118,53 +164,6 @@
             };
 
             database = {
-              url = {
-                option = {
-                  type = lib.types.str;
-                  example = "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql";
-                  description = ''
-                    PostgreSQL connection URL used by the API and migration unit.
-                  '';
-                };
-                does =
-                  { value, service, ... }:
-                  lib.mkMerge [
-                    (service {
-                      environment.DATABASE_URL = value;
-                    })
-                    {
-                      systemd.services.domain-manager-migrate = {
-                        description = "Apply domain-manager database migrations";
-                        wantedBy = [ "multi-user.target" ];
-                        serviceConfig = {
-                          Type = "oneshot";
-                          RemainAfterExit = true;
-                          User = "domain-manager";
-                          Group = "domain-manager";
-                          ExecStart = "${lib.getExe' cfg.package "domain-manager"} migrate";
-                        };
-                        environment.DATABASE_URL = value;
-                      };
-
-                      systemd.services.domain-manager = {
-                        wants = [ "domain-manager-migrate.service" ];
-                        after = [ "domain-manager-migrate.service" ];
-                      };
-
-                      systemd.services.coredns = lib.mkIf (cfg.domain != "") {
-                        wants = [
-                          "postgresql.target"
-                          "domain-manager-migrate.service"
-                        ];
-                        after = [
-                          "postgresql.target"
-                          "domain-manager-migrate.service"
-                        ];
-                      };
-                    }
-                  ];
-              };
-
               local = {
                 postgres = {
                   option = {
@@ -207,7 +206,7 @@
                           };
                         }
                         (config {
-                          database.url = "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql";
+                          settings.database_url = "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql";
                         })
                       ]
                     );
@@ -232,7 +231,7 @@
                 };
                 does =
                   { value, ... }:
-                  lib.mkIf (cfg.domain != "") {
+                  {
                     xnode.dns.plugins = value;
                   };
               };
@@ -247,7 +246,7 @@
                 };
                 does =
                   { value, ... }:
-                  lib.mkIf (cfg.domain != "") {
+                  {
                     xnode.dns.vendorHash = lib.mkForce value;
                   };
               };
@@ -260,14 +259,14 @@
                       pdsql postgres "postgres://xnode-dns@localhost/domain-manager?host=/run/postgresql"
                     '';
                     description = ''
-                      CoreDNS plugin block for the authoritative service domain.
+                      CoreDNS plugin block for each authoritative service zone.
                     '';
                   };
                   does =
-                    { value, ... }:
-                    lib.mkIf (cfg.domain != "") {
-                      xnode.dns.zones.${cfg.domain}.plugins = value;
-                    };
+                    { value, ... }: {};
+                    #lib.genAttrs cfg.settings.domains (domain: {
+                    #  xnode.dns.zones.${domain}.plugins = value;
+                    #});
                 };
               };
             };

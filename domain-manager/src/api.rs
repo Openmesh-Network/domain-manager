@@ -14,25 +14,27 @@ use crate::{
 const DEFAULT_TTL: i64 = 3600;
 
 #[derive(Clone, Debug)]
-pub struct Domain(String);
+pub struct Domains(Vec<String>);
 
-impl Domain {
-    pub fn new(value: String) -> Self {
+impl Domains {
+    pub fn new(value: Vec<String>) -> Self {
         Self(value)
     }
 
-    pub fn as_str(&self) -> &str {
+    pub fn as_slice(&self) -> &[String] {
         &self.0
     }
 }
 
 #[derive(Deserialize)]
 struct SubdomainPath {
+    domain: String,
     subdomain: String,
 }
 
 #[derive(Deserialize)]
 struct RecordPath {
+    domain: String,
     subdomain: String,
     id: i64,
 }
@@ -72,7 +74,7 @@ struct RecordsResponse {
 
 pub fn configure(config: &mut web::ServiceConfig) {
     config.service(
-        web::scope("/api/subdomains/{subdomain}")
+        web::scope("/api/domains/{domain}/subdomains/{subdomain}")
             .service(available)
             .service(list_records)
             .service(reserve)
@@ -83,14 +85,24 @@ pub fn configure(config: &mut web::ServiceConfig) {
     );
 }
 
+fn resolve_subdomain(
+    path_domain: &str,
+    path_subdomain: &str,
+    domains: &Domains,
+) -> AppResult<(String, String)> {
+    let zone = dns::managed_zone(path_domain, domains.as_slice())?;
+    let subdomain = dns::canonical_subdomain(path_subdomain, &zone)?;
+    Ok((zone, subdomain))
+}
+
 #[get("/available")]
 async fn available(
     path: web::Path<SubdomainPath>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     _user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (_zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
     let available = db.owner(&subdomain).await?.is_none();
 
     Ok(HttpResponse::Ok().json(AvailableResponse {
@@ -103,13 +115,12 @@ async fn available(
 async fn reserve(
     path: web::Path<SubdomainPath>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
 
-    db.reserve(domain.as_str(), &subdomain, user.as_str())
-        .await?;
+    db.reserve(&zone, &subdomain, user.as_str()).await?;
 
     log::info!("Subdomain {subdomain} reserved by {}", user.as_str());
     Ok(HttpResponse::Created().json(MessageResponse {
@@ -121,10 +132,10 @@ async fn reserve(
 async fn list_records(
     path: web::Path<SubdomainPath>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (_zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
     require_owner(&db, &subdomain, &user).await?;
     let records = db.list_records(&subdomain).await?;
 
@@ -136,10 +147,10 @@ async fn add_record(
     path: web::Path<SubdomainPath>,
     body: web::Json<RecordRequest>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (_zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
     require_owner(&db, &subdomain, &user).await?;
     let record = build_record(&body, &subdomain)?;
 
@@ -154,10 +165,10 @@ async fn update_record(
     path: web::Path<RecordPath>,
     body: web::Json<RecordRequest>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (_zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
     require_owner(&db, &subdomain, &user).await?;
 
     let existing = db
@@ -182,10 +193,10 @@ async fn update_record(
 async fn remove_record(
     path: web::Path<RecordPath>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (_zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
     require_owner(&db, &subdomain, &user).await?;
 
     let existing = db
@@ -210,10 +221,10 @@ async fn transfer(
     path: web::Path<SubdomainPath>,
     body: web::Json<TransferRequest>,
     db: web::Data<Db>,
-    domain: web::Data<Domain>,
+    domains: web::Data<Domains>,
     user: AuthenticatedUser,
 ) -> AppResult<HttpResponse> {
-    let subdomain = dns::canonical_subdomain(&path.subdomain, domain.as_str())?;
+    let (_zone, subdomain) = resolve_subdomain(&path.domain, &path.subdomain, &domains)?;
 
     let owner = db
         .owner(&subdomain)

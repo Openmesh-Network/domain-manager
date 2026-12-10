@@ -1,6 +1,6 @@
 mod api;
 mod auth;
-mod config;
+mod settings;
 mod db;
 mod dns;
 mod error;
@@ -11,8 +11,8 @@ use actix_web::{App, HttpServer, web};
 use clap::{Parser, Subcommand};
 
 use crate::{
-    api::Domain,
-    config::Config,
+    api::Domains,
+    settings::Settings,
     db::Db,
     error::{AppError, AppResult},
 };
@@ -34,10 +34,11 @@ enum Command {
     Serve,
     /// Apply embedded sqlx migrations.
     Migrate,
-    /// Import legacy db.<subdomain>.<domain> zone files.
+    /// Import legacy db.<subdomain>.<domain> zone files. Run once per base
+    /// domain when serving multiple domains.
     ImportZones {
         #[arg(long)]
-        domain: Option<String>,
+        domain: String,
         #[arg(long)]
         dir: PathBuf,
     },
@@ -58,32 +59,32 @@ async fn run() -> AppResult<()> {
 
     match cli.command.unwrap_or(Command::Serve) {
         Command::Migrate => {
-            let config = Config::from_env()?;
+            let config = Settings::from_env()?;
             Db::migrate(&config.database_url).await?;
             log::info!("Database migrations applied");
         }
         Command::ImportZones { domain, dir } => {
-            let config = Config::from_env()?;
+            let config = Settings::from_env()?;
             Db::migrate(&config.database_url).await?;
 
-            let domain = domain
-                .as_deref()
-                .or(config.domain.as_deref())
-                .ok_or(AppError::Internal("DOMAIN or --domain is required"))?;
-            let domain = dns::normalize_domain(domain)?;
+            let domain = dns::normalize_domain(&domain)?;
             let db = Db::connect(&config.database_url).await?;
             import_zones(&db, &domain, &dir).await?;
         }
         Command::Serve => {
-            let config = Config::from_env()?;
-            let domain = dns::normalize_domain(config.domain()?)?;
+            let config = Settings::from_env()?;
+            let domains = config
+                .domains()
+                .iter()
+                .map(|domain| dns::normalize_domain(domain))
+                .collect::<AppResult<Vec<_>>>()?;
             let db = web::Data::new(Db::connect(&config.database_url).await?);
-            let domain = web::Data::new(Domain::new(domain));
+            let domains = web::Data::new(Domains::new(domains));
 
             HttpServer::new(move || {
                 App::new()
                     .app_data(db.clone())
-                    .app_data(domain.clone())
+                    .app_data(domains.clone())
                     .configure(api::configure)
             })
             .bind_uds(&config.socket)?

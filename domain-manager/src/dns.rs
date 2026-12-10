@@ -31,6 +31,17 @@ pub fn normalize_domain(value: &str) -> AppResult<String> {
     Ok(domain)
 }
 
+pub fn managed_zone(domain: &str, domains: &[String]) -> AppResult<String> {
+    let zone = normalize_domain(domain)?;
+    if domains.iter().any(|candidate| candidate == &zone) {
+        Ok(zone)
+    } else {
+        Err(AppError::NotFound(format!(
+            "Domain {zone} is not managed by this service"
+        )))
+    }
+}
+
 pub fn canonical_subdomain(subdomain: &str, domain: &str) -> AppResult<String> {
     let domain = normalize_domain(domain)?;
     let value = subdomain.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -319,6 +330,18 @@ fn unquote(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_zone_accepts_only_configured_domains() {
+        let domains = vec!["example.com".to_string(), "example.org".to_string()];
+        assert_eq!(
+            managed_zone("Example.COM.", &domains).unwrap(),
+            "example.com"
+        );
+        assert_eq!(managed_zone("example.org", &domains).unwrap(), "example.org");
+        assert!(managed_zone("example.net", &domains).is_err());
+        assert!(managed_zone("web.example.com", &domains).is_err());
+    }
 
     #[test]
     fn canonicalizes_one_level_subdomains_under_the_base_domain() {
