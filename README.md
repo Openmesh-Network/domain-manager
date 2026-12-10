@@ -1,14 +1,14 @@
-# Subdomain Distributor
+# Domain Manager
 
-A single Rust binary and two Nix flakes for managing arbitrary DNS records in
-owned subdomains.
+A single Rust binary and two Nix flakes for managing DNS records of
+(sub)domains under an operator-owned DNS zone.
 
 - Ownership and records live in PostgreSQL.
 - CoreDNS serves them through
   [`pdsql`](https://github.com/wenerme/coredns-pdsql).
 - Every HTTP route is behind [xnode-auth](https://github.com/Openmesh-Network/xnode-auth);
   the authenticated identity becomes the owner.
-- Only one-level subdomains under the configured DNS zone are distributed.
+- Only one-level subdomains under the configured DNS zone are managed.
   Deeper names belong to that subdomain's owner and cannot be owned separately.
 - Transfers apply to that exact one-level subdomain.
 - `SOA` records are rejected, because the operator owns the authoritative zone.
@@ -18,7 +18,7 @@ owned subdomains.
 
 ```text
 flake.nix                       # deployment composition (root flake)
-subdomain-distributor/          # Rust application flake and source
+domain-manager/                 # Rust application flake and source
   flake.nix                     # xnode-builders package + NixOS module
   src/                          # single binary crate
   migrations/                   # embedded sqlx migrations
@@ -31,7 +31,7 @@ for that domain. The app module configures DNS through its own options: it adds
 the `pdsql` plugin, creates the authoritative zone, and orders CoreDNS after the
 database migration.
 
-The DNS base domain (`services.subdomain-distributor.domain`) is independent of
+The DNS base domain (`services.domain-manager.domain`) is independent of
 the REST API domain from `xnode-config/domain`; they do not have to match.
 
 The app flake has no XnodeOS input and does not import `nixosModules.dns`; it
@@ -42,7 +42,7 @@ assumes the XnodeOS `app` module is already imported, as the root flake does.
 ```nix
 {
   inputs = {
-    app.url = "github:Openmesh-Network/subdomain-distributor";
+    app.url = "github:Openmesh-Network/domain-manager";
     nixpkgs.follows = "app/nixpkgs";
   };
 
@@ -59,7 +59,15 @@ assumes the XnodeOS `app` module is already imported, as the root flake does.
 
             # DNS zone served by this service. This is separate from the REST
             # API domain in xnode-config/domain.
-            # services.subdomain-distributor.domain = "dns.example.com";
+            services.domain-manager.domain = "dns.example.com";
+
+            # Grant access to the management API, e.g. to everyone:
+            services.xnode-auth.domains."<api-domain>" = {
+              userPatterns = [
+                { patterns = [ ".*" ]; roles = [ "user" ]; }
+              ];
+              roles."user".pathPatterns = [ [ ".*" ] ];
+            };
 
             # END USER CONFIG
           }
@@ -71,19 +79,23 @@ assumes the XnodeOS `app` module is already imported, as the root flake does.
 ```
 
 The root module exposes the API socket through the REST API domain. The service
-is enabled by default; set `services.subdomain-distributor.domain` to the DNS
+is enabled by default; set `services.domain-manager.domain` to the DNS
 zone it should serve. Without that value, xnode-auth and the reverse proxy are
 still configured, but no DNS zone or `pdsql` plugin is added.
 
 ### What the root flake sets
 
-- A Unix socket at `/run/subdomain-distributor/subdomain-distributor.sock`,
+- A Unix socket at `/run/domain-manager/domain-manager.sock`,
   exposed through `xnode.reverse-proxy.https` on the domain read from
   `xnode-config/domain`.
-- xnode-auth for `/` on that domain, with a `user` role for every authenticated
-  identity. The API reads the injected `xnode-auth-user` header.
+- xnode-auth for `/` on that domain. The API reads the injected
+  `xnode-auth-user` header.
 
-The root flake does not set `services.subdomain-distributor.domain`.
+The root flake grants no xnode-auth roles by default: without `userPatterns`,
+nobody is authorized to use the management API. The deployment decides who gets
+access — everyone (`patterns = [ ".*" ]`) or only its own backend.
+
+The root flake does not set `services.domain-manager.domain`.
 
 ### What the app module sets
 
@@ -93,51 +105,51 @@ The DNS settings are app module options applied by their `does` functions when
 - `xnode.dns.plugins` with the `pdsql` plugin pinned to commit
   `e38d2e920da88b72654f5bf501277c22c1b1a962`. No `position.before = "forward"`
   is configured: the zone is authoritative and has no `forward` plugin.
-- `xnode.dns.zones.${services.subdomain-distributor.domain}.plugins` with:
+- `xnode.dns.zones.${services.domain-manager.domain}.plugins` with:
 
   ```coredns
-  pdsql postgres "postgres://xnode-dns@localhost/subdomain-distributor?host=/run/postgresql"
+  pdsql postgres "postgres://xnode-dns@localhost/domain-manager?host=/run/postgresql"
   ```
 
 - `xnode.dns.vendorHash` forced to
   `sha256-9uzUYzyBOJD4CkwjaJIXbplcyIuRKJRmCsOI6jx1Z9Q=`, covering XnodeOS v2's
   built-in plugins, Yggdrasil's plugins, and `pdsql`.
 - CoreDNS ordering after `postgresql.target` and
-  `subdomain-distributor-migrate.service`.
+  `domain-manager-migrate.service`.
 
 ## App flake module options
 
-Import `subdomain-distributor/nixosModules.default` to run the service; DNS
+Import `domain-manager/nixosModules.default` to run the service; DNS
 wiring is included when `domain` is set:
 
-| Option                         | Default                                                 | Purpose                                                |
-| ------------------------------ | ------------------------------------------------------- | ------------------------------------------------------ |
-| `socket`                       | `/run/subdomain-distributor/subdomain-distributor.sock` | Unix socket the API listens on.                        |
-| `domain`                       | `""`                                                    | DNS zone served by `pdsql`; empty disables DNS wiring. |
-| `verbosity`                    | `"info"`                                                | `RUST_LOG` value.                                      |
-| `database.url`                 | derived from local PostgreSQL                           | PostgreSQL DSN.                                        |
-| `database.local.postgres`      | `true`                                                  | Configure local PostgreSQL with peer authentication.   |
-| `unit.runtimeDirectory.enable` | `true`                                                  | Create the socket runtime directory.                   |
-| `unit.runtimeDirectory.mode`   | `0700`                                                  | Runtime directory mode.                                |
-| `dns.plugins`                  | `[ pdsql ]`                                             | CoreDNS external plugins for the zone.                 |
-| `dns.vendorHash`               | `sha256-9uzUYzyBOJD4CkwjaJIXbplcyIuRKJRmCsOI6jx1Z9Q=`   | Forced CoreDNS vendor hash.                            |
-| `dns.zone.plugins`             | pdsql                                                   | Zone plugin block.                                     |
+| Option                         | Default                                           | Purpose                                                |
+| ------------------------------ | ------------------------------------------------- | ------------------------------------------------------ |
+| `socket`                       | `/run/domain-manager/domain-manager.sock`         | Unix socket the API listens on.                        |
+| `domain`                       | `""`                                              | DNS zone served by `pdsql`; empty disables DNS wiring. |
+| `verbosity`                    | `"info"`                                          | `RUST_LOG` value.                                      |
+| `database.url`                 | derived from local PostgreSQL                     | PostgreSQL DSN.                                        |
+| `database.local.postgres`      | `true`                                            | Configure local PostgreSQL with peer authentication.   |
+| `unit.runtimeDirectory.enable` | `true`                                            | Create the socket runtime directory.                   |
+| `unit.runtimeDirectory.mode`   | `0700`                                            | Runtime directory mode.                                |
+| `dns.plugins`                  | `[ pdsql ]`                                       | CoreDNS external plugins for the zone.                 |
+| `dns.vendorHash`               | `sha256-9uzUYzyBOJD4CkwjaJIXbplcyIuRKJRmCsOI6jx1Z9Q=` | Forced CoreDNS vendor hash.                          |
+| `dns.zone.plugins`             | pdsql                                             | Zone plugin block.                                     |
 
-The API service always waits for `subdomain-distributor-migrate.service`. When
+The API service always waits for `domain-manager-migrate.service`. When
 `domain` is set, `coredns.service` waits for that unit and `postgresql.target`,
 so CoreDNS never queries tables that do not exist yet.
 
 When `database.local.postgres` is enabled, the module creates:
 
-- database `subdomain-distributor`;
-- system user and database owner `subdomain-distributor`;
+- database `domain-manager`;
+- system user and database owner `domain-manager`;
 - read-only database role `xnode-dns` (CoreDNS's system user).
 
 The module leaves `services.postgresql.authentication` at the NixOS default.
 That is sufficient because peer authentication maps each OS user to a database
 role with the same name:
 
-- the API runs as `subdomain-distributor` and connects as `subdomain-distributor`;
+- the API runs as `domain-manager` and connects as `domain-manager`;
 - CoreDNS runs as `xnode-dns` and connects as `xnode-dns`;
 - NixOS's ident map maps the `postgres` OS user to the `postgres` role.
 
@@ -157,13 +169,13 @@ and role name differ. The `host` rules only matter if `enableTCPIP` is enabled.
 The API connects with:
 
 ```text
-postgres://subdomain-distributor@localhost/subdomain-distributor?host=/run/postgresql
+postgres://domain-manager@localhost/domain-manager?host=/run/postgresql
 ```
 
 ## Database and migration
 
-`subdomain-distributor migrate` applies the embedded sqlx migrations. A oneshot
-`subdomain-distributor-migrate.service` runs it after `postgresql.target`; the
+`domain-manager migrate` applies the embedded sqlx migrations. A oneshot
+`domain-manager-migrate.service` runs it after `postgresql.target`; the
 API service and `coredns.service` wait for that unit.
 
 The initial migration creates the PowerDNS-generic-SQL tables `domains` and
@@ -176,10 +188,10 @@ compile time.
 The binary defaults to `serve` when no subcommand is given.
 
 ```sh
-subdomain-distributor                 # serve on $SOCKET
-subdomain-distributor serve           # same
-subdomain-distributor migrate         # apply migrations
-subdomain-distributor import-zones --domain example.com --dir /var/lib/subdomain-distributor/zones
+domain-manager                 # serve on $SOCKET
+domain-manager serve           # same
+domain-manager migrate         # apply migrations
+domain-manager import-zones --domain example.com --dir /var/lib/domain-manager/zones
 ```
 
 Environment variables supplied by the module:

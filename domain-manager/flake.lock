@@ -451,11 +451,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1796057645,
-        "narHash": "sha256-YTxtwyMDG3SD/9RTU8wEooZ3HCCbphrFYYJWEuZhaik=",
+        "lastModified": 1796736704,
+        "narHash": "sha256-cNbIGi+8YkM/3WAB3NNXNSVpUrAE3h8IjvnbPf9Gifc=",
         "owner": "Openmesh-Network",
         "repo": "xnode-builders",
-        "rev": "d5fec0cbcda25f3e00d81906be1475c501fd2b0e",
+        "rev": "4d80fc4dbb455c59f4799db2e26012f46052594e",
         "type": "github"
       },
       "original": {

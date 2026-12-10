@@ -12,7 +12,7 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> AppResult<Self> {
         let socket = std::env::var("SOCKET")
-            .unwrap_or_else(|_| "/run/subdomain-distributor/subdomain-distributor.sock".to_string())
+            .unwrap_or_else(|_| "/run/domain-manager/domain-manager.sock".to_string())
             .into();
 
         let domain = std::env::var("DOMAIN")

@@ -19,9 +19,9 @@ use crate::{
 
 #[derive(Parser)]
 #[command(
-    name = "subdomain-distributor",
+    name = "domain-manager",
     version,
-    about = "Manage DNS records for owned subdomains"
+    about = "Manage DNS records for (sub)domains"
 )]
 struct Cli {
     #[command(subcommand)]

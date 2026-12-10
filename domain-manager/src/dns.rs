@@ -38,7 +38,7 @@ pub fn canonical_subdomain(subdomain: &str, domain: &str) -> AppResult<String> {
 
     if value == domain {
         return Err(AppError::BadRequest(
-            "The base domain cannot be reserved as a subdomain".into(),
+            "The base domain cannot be managed as a subdomain".into(),
         ));
     }
 
@@ -46,7 +46,7 @@ pub fn canonical_subdomain(subdomain: &str, domain: &str) -> AppResult<String> {
     let label = value.strip_suffix(&suffix).unwrap_or(value.as_str());
     if label.is_empty() || label.contains('.') {
         return Err(AppError::BadRequest(
-            "Only one-level subdomains can be distributed".into(),
+            "Only one-level subdomains under the base domain are managed".into(),
         ));
     }
 

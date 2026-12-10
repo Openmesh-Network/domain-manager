@@ -3,8 +3,8 @@
     xnodeos.url = "github:Openmesh-Network/xnodeos/v2";
     nixpkgs.follows = "xnodeos/nixpkgs";
 
-    subdomain-distributor = {
-      url = "path:./subdomain-distributor";
+    domain-manager = {
+      url = "path:./domain-manager";
       inputs.xnode-builders.follows = "xnodeos/xnode-builders";
     };
   };
@@ -16,7 +16,7 @@
         {
           imports = [
             inputs.xnodeos.nixosModules.app
-            inputs.subdomain-distributor.nixosModules.default
+            inputs.domain-manager.nixosModules.default
           ];
 
           config =
@@ -30,19 +30,12 @@
             {
               xnode.reverse-proxy.https = args.lib.mkIf (domain != "") {
                 ${domain}."/".locations = [
-                  { socket = args.config.services.subdomain-distributor.socket; }
+                  { socket = args.config.services.domain-manager.socket; }
                 ];
               };
 
               services.xnode-auth.domains = args.lib.mkIf (domain != "") {
                 ${domain} = {
-                  userPatterns = [
-                    {
-                      patterns = [ ".*" ];
-                      roles = [ "user" ];
-                    }
-                  ];
-                  roles."user".pathPatterns = [ [ ".*" ] ];
                   locations = builtins.attrNames args.config.xnode.reverse-proxy.https.${domain};
                 };
               };

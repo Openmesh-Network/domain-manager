@@ -118,6 +118,28 @@
         "type": "github"
       }
     },
+    "domain-manager": {
+      "inputs": {
+        "nixpkgs": [
+          "domain-manager",
+          "xnode-builders",
+          "nixpkgs"
+        ],
+        "xnode-builders": [
+          "xnodeos",
+          "xnode-builders"
+        ]
+      },
+      "locked": {
+        "path": "./domain-manager",
+        "type": "path"
+      },
+      "original": {
+        "path": "./domain-manager",
+        "type": "path"
+      },
+      "parent": []
+    },
     "fenix": {
       "inputs": {
         "nixpkgs": [
@@ -270,11 +292,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1792096940,
-        "narHash": "sha256-75jRkpI2iya4fd/FPOyE9+BuiAp/2sV/hYtwrj6IyME=",
+        "lastModified": 1795515138,
+        "narHash": "sha256-h24Pj3Beqf5DhxwLZ0Bvs60rPfcfH8gY2py2++m/uUs=",
         "owner": "nix-community",
         "repo": "naersk",
-        "rev": "5c7912af5141e323ff0bd25c95bd6d3b889b8c53",
+        "rev": "16019d3366f609c2fe854f37c7adc62b35090ff2",
         "type": "github"
       },
       "original": {
@@ -301,11 +323,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795234589,
-        "narHash": "sha256-pAEASBc6wof0S58XcSEdZoQ2iFQDkCnZwH+wFLrkd1Q=",
-        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "lastModified": 1796087880,
+        "narHash": "sha256-F5k2iGWFHyuGmoT591I+1h26ZbdInh3jETd62cCn8W4=",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1125864.2786a2a72088/nixexprs.tar.xz"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1133805.c555305170f8/nixexprs.tar.xz"
       },
       "original": {
         "type": "tarball",
@@ -414,11 +436,11 @@
     },
     "root": {
       "inputs": {
+        "domain-manager": "domain-manager",
         "nixpkgs": [
           "xnodeos",
           "nixpkgs"
         ],
-        "subdomain-distributor": "subdomain-distributor",
         "xnodeos": "xnodeos"
       }
     },
@@ -438,28 +460,6 @@
         "repo": "rust-analyzer",
         "type": "github"
       }
-    },
-    "subdomain-distributor": {
-      "inputs": {
-        "nixpkgs": [
-          "subdomain-distributor",
-          "xnode-builders",
-          "nixpkgs"
-        ],
-        "xnode-builders": [
-          "xnodeos",
-          "xnode-builders"
-        ]
-      },
-      "locked": {
-        "path": "./subdomain-distributor",
-        "type": "path"
-      },
-      "original": {
-        "path": "./subdomain-distributor",
-        "type": "path"
-      },
-      "parent": []
     },
     "systems": {
       "locked": {
@@ -520,7 +520,7 @@
       },
       "original": {
         "owner": "Openmesh-Network",
-        "ref": "dev",
+        "ref": "v2",
         "repo": "xnode-auth",
         "type": "github"
       }
@@ -540,11 +540,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1795511490,
-        "narHash": "sha256-X+xyT4HEkYGeaETS3KUSP1NATa3yLX4U+xH1RVx5JSY=",
+        "lastModified": 1796057645,
+        "narHash": "sha256-YTxtwyMDG3SD/9RTU8wEooZ3HCCbphrFYYJWEuZhaik=",
         "owner": "Openmesh-Network",
         "repo": "xnode-builders",
-        "rev": "9e51cbbc6fe017ea2354e6ab967958a9ab7b43b1",
+        "rev": "d5fec0cbcda25f3e00d81906be1475c501fd2b0e",
         "type": "github"
       },
       "original": {
@@ -570,7 +570,7 @@
       },
       "original": {
         "owner": "Openmesh-Network",
-        "ref": "WIP",
+        "ref": "v2",
         "repo": "xnode-manager",
         "type": "github"
       }
@@ -584,11 +584,11 @@
         "xnode-manager": "xnode-manager"
       },
       "locked": {
-        "lastModified": 1795714163,
-        "narHash": "sha256-EWF3pevmQ+hmUdFaAN9TmwvyApN4t/SR0uLyagMlyQo=",
+        "lastModified": 1796728233,
+        "narHash": "sha256-CQ/nLUt+FIbH7njDHVRZLHje7L2K9ccEhaEoHhDnPNw=",
         "owner": "Openmesh-Network",
         "repo": "xnodeos",
-        "rev": "3a8e8e89982afa9a28daef31bad709c5830d3558",
+        "rev": "966212ef46a42db9b3872cf4da4c6b3bf783f1f1",
         "type": "github"
       },
       "original": {

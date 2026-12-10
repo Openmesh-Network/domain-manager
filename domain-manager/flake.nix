@@ -1,5 +1,5 @@
 {
-  description = "PostgreSQL-backed DNS record management for owned subdomains";
+  description = "PostgreSQL-backed DNS record management for (sub)domains";
 
   inputs = {
     xnode-builders.url = "github:Openmesh-Network/xnode-builders";
@@ -50,7 +50,7 @@
                   does =
                     { value, service, ... }:
                     lib.mkIf value (service {
-                      serviceConfig.RuntimeDirectory = "subdomain-distributor";
+                      serviceConfig.RuntimeDirectory = "domain-manager";
                     });
                 };
 
@@ -74,7 +74,7 @@
             socket = {
               option = {
                 type = lib.types.path;
-                default = "/run/subdomain-distributor/subdomain-distributor.sock";
+                default = "/run/domain-manager/domain-manager.sock";
                 description = ''
                   Unix socket the HTTP API listens on.
                 '';
@@ -92,7 +92,7 @@
                 default = "";
                 example = "example.com";
                 description = ''
-                  Base domain that owned subdomains are created under.
+                  Base domain whose (sub)domains and their DNS records are managed.
                 '';
               };
               does =
@@ -121,7 +121,7 @@
               url = {
                 option = {
                   type = lib.types.str;
-                  example = "postgres://subdomain-distributor@localhost/subdomain-distributor?host=/run/postgresql";
+                  example = "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql";
                   description = ''
                     PostgreSQL connection URL used by the API and migration unit.
                   '';
@@ -133,32 +133,32 @@
                       environment.DATABASE_URL = value;
                     })
                     {
-                      systemd.services.subdomain-distributor-migrate = {
-                        description = "Apply subdomain-distributor database migrations";
+                      systemd.services.domain-manager-migrate = {
+                        description = "Apply domain-manager database migrations";
                         wantedBy = [ "multi-user.target" ];
                         serviceConfig = {
                           Type = "oneshot";
                           RemainAfterExit = true;
-                          User = "subdomain-distributor";
-                          Group = "subdomain-distributor";
-                          ExecStart = "${lib.getExe' cfg.package "subdomain-distributor"} migrate";
+                          User = "domain-manager";
+                          Group = "domain-manager";
+                          ExecStart = "${lib.getExe' cfg.package "domain-manager"} migrate";
                         };
                         environment.DATABASE_URL = value;
                       };
 
-                      systemd.services.subdomain-distributor = {
-                        wants = [ "subdomain-distributor-migrate.service" ];
-                        after = [ "subdomain-distributor-migrate.service" ];
+                      systemd.services.domain-manager = {
+                        wants = [ "domain-manager-migrate.service" ];
+                        after = [ "domain-manager-migrate.service" ];
                       };
 
                       systemd.services.coredns = lib.mkIf (cfg.domain != "") {
                         wants = [
                           "postgresql.target"
-                          "subdomain-distributor-migrate.service"
+                          "domain-manager-migrate.service"
                         ];
                         after = [
                           "postgresql.target"
-                          "subdomain-distributor-migrate.service"
+                          "domain-manager-migrate.service"
                         ];
                       };
                     }
@@ -189,10 +189,10 @@
                         {
                           services.postgresql = {
                             enable = true;
-                            ensureDatabases = [ "subdomain-distributor" ];
+                            ensureDatabases = [ "domain-manager" ];
                             ensureUsers = [
                               {
-                                name = "subdomain-distributor";
+                                name = "domain-manager";
                                 ensureDBOwnership = true;
                               }
                               {
@@ -201,13 +201,13 @@
                             ];
                           };
 
-                          systemd.services.subdomain-distributor-migrate = {
+                          systemd.services.domain-manager-migrate = {
                             wants = [ "postgresql.target" ];
                             after = [ "postgresql.target" ];
                           };
                         }
                         (config {
-                          database.url = "postgres://subdomain-distributor@localhost/subdomain-distributor?host=/run/postgresql";
+                          database.url = "postgres://domain-manager@localhost/domain-manager?host=/run/postgresql";
                         })
                       ]
                     );
@@ -257,7 +257,7 @@
                   option = {
                     type = lib.types.lines;
                     default = ''
-                      pdsql postgres "postgres://xnode-dns@localhost/subdomain-distributor?host=/run/postgresql"
+                      pdsql postgres "postgres://xnode-dns@localhost/domain-manager?host=/run/postgresql"
                     '';
                     description = ''
                       CoreDNS plugin block for the authoritative service domain.
